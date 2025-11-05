@@ -1,4 +1,4 @@
-// models/contrat_model.js - AVEC CHAMPS DE RENOUVELLEMENT
+// models/contrat_model.js
 const mongoose = require("mongoose");
 
 const contratSchema = new mongoose.Schema({
@@ -9,8 +9,13 @@ const contratSchema = new mongoose.Schema({
   },
   typeContrat: { 
     type: String, 
-    enum: ["CDI", "CDD", "Alternance"],
+    enum: ["CDI", "CDD", "Alternance", "Stage"],
     required: true 
+  },
+  categorie: { 
+    type: String,
+    enum: ["Cadre", "Technicien", "Employé", "Ouvrier", "Contractuel", "Stagiaire"],
+    required: true
   },
   dateDebut: { 
     type: Date, 
@@ -21,15 +26,15 @@ const contratSchema = new mongoose.Schema({
   },
   statut: { 
     type: String, 
-    enum: ["Actif", "Terminé", "Suspendu", "Résilié", "À renouveler"],
+    enum: [
+      "Actif",
+      "Terminé",
+      "Suspendu",
+      "Résilié",
+      "À renouveler",
+      "Retraité"
+    ],
     default: "Actif", 
-  },
-  salaire: { 
-    type: Number, 
-    required: function () {
-      return this.typeContrat !== "Stage";
-    },
-    min: 0,
   },
   service: { 
     type: mongoose.Schema.Types.ObjectId, 
@@ -43,7 +48,8 @@ const contratSchema = new mongoose.Schema({
     },
     trim: true,
   },
-  // NOUVEAUX CHAMPS POUR LE RENOUVELLEMENT
+
+  // 🔁 Champs liés au renouvellement
   estRenouvelement: {
     type: Boolean,
     default: false

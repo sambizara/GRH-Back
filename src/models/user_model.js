@@ -26,6 +26,7 @@ const baseSchema = new mongoose.Schema({
     enum: ["ADMIN_RH", "SALARIE", "STAGIAIRE"],
     required: true
   },
+  matricule: { type: String, unique: true, trim: true },
   actif: { type: Boolean, default: true }
 }, options);
 
@@ -33,6 +34,30 @@ const baseSchema = new mongoose.Schema({
 baseSchema.pre("save", async function(next) {
   if (!this.isModified("password")) return next();
   this.password = await bcrypt.hash(this.password, 10);
+  next();
+});
+
+// --- Middleware : génération automatique du matricule ---
+baseSchema.pre("save", async function(next) {
+  if (!this.matricule) {
+    const prefixMap = {
+      ADMIN_RH: "ADM",
+      SALARIE: "SAL",
+      STAGIAIRE: "STG"
+    };
+    const prefix = prefixMap[this.role] || "USR";
+
+    // Récupérer le dernier matricule pour ce rôle
+    const lastUser = await mongoose.model("User").findOne({ role: this.role, matricule: { $regex: `^${prefix}-` } })
+      .sort({ createdAt: -1 });
+
+    let lastNumber = 0;
+    if (lastUser && lastUser.matricule) {
+      lastNumber = parseInt(lastUser.matricule.split("-")[1], 10) || 0;
+    }
+
+    this.matricule = `${prefix}-${String(lastNumber + 1).padStart(4, "0")}`;
+  }
   next();
 });
 
@@ -47,12 +72,6 @@ const User = mongoose.model("User", baseSchema);
 // --- Schéma pour Salarié ---
 const salarieSchema = new mongoose.Schema({
   dateEmbauche: { type: Date, required: true },
-  matricule: { 
-    type: String, 
-    required: true,
-    unique: true,
-    trim: true
-  },
   situationFamiliale: { 
     type: String, 
     enum: ["Célibataire", "Marié(e)", "Divorcé(e)", "Veuf(ve)"], 
