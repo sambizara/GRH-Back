@@ -146,13 +146,18 @@ exports.confirmerStagiaire = async (req, res) => {
       .populate('stagiaire', 'nom prenom email ecole filiere niveau poste dureeStage')
       .populate('encadreur', 'nom prenom email role matricule');
 
-    // Notification au stagiaire
-    const notificationStagiaire = new Notification({
-      user: stagiaireId,
-      type: 'Stage confirmé',
-      message: `Votre stage a été confirmé par ${salarie.prenom} ${salarie.nom}. Thème: ${theme}`
-    });
-    await notificationStagiaire.save();
+    // 🔔 NOTIFICATION - NOUVELLE VERSION
+    await Notification.creerNotification(
+      stagiaireId,
+      'STAGE_CONFIRME',
+      'Stage confirmé ✅',
+      `Votre stage a été confirmé par ${salarie.prenom} ${salarie.nom}. Thème: ${theme}`,
+      '/stages/mon-stage',
+      { 
+        stageId: nouveauStage._id,
+        encadreur: salarie.nom + ' ' + salarie.prenom 
+      }
+    );
 
     res.status(200).json({
       success: true,
@@ -226,23 +231,30 @@ exports.rejeterStagiaire = async (req, res) => {
     stagiaire.commentairesEncadreur = commentaires;
     await stagiaire.save();
 
-    // Notification au stagiaire
-    const notificationStagiaire = new Notification({
-      user: stagiaireId,
-      type: 'Candidature rejetée',
-      message: `Votre candidature pour le poste ${stagiaire.poste} a été rejetée par ${salarie.prenom} ${salarie.nom}. Motif: ${motifRejet}`
-    });
-    await notificationStagiaire.save();
+    // 🔔 NOTIFICATION - NOUVELLE VERSION
+    await Notification.creerNotification(
+      stagiaireId,
+      'STAGE_REJETE',
+      'Candidature rejetée ❌',
+      `Votre candidature pour ${stagiaire.poste} a été rejetée par ${salarie.prenom} ${salarie.nom}. Motif: ${motifRejet}`,
+      '/profile',
+      { 
+        stagiaireId: stagiaireId,
+        poste: stagiaire.poste 
+      }
+    );
 
     // Notification à l'admin RH
     const adminRH = await User.findOne({ role: 'ADMIN_RH' });
     if (adminRH) {
-      const notificationAdmin = new Notification({
-        user: adminRH._id,
-        type: 'Stagiaire rejeté',
-        message: `Le stagiaire ${stagiaire.prenom} ${stagiaire.nom} a été rejeté par ${salarie.prenom} ${salarie.nom} pour le poste ${stagiaire.poste}. Motif: ${motifRejet}`
-      });
-      await notificationAdmin.save();
+      await Notification.creerNotification(
+        adminRH._id,
+        'STAGE_REJETE',
+        'Stagiaire rejeté',
+        `Le stagiaire ${stagiaire.prenom} ${stagiaire.nom} a été rejeté par ${salarie.prenom} ${salarie.nom} pour le poste ${stagiaire.poste}. Motif: ${motifRejet}`,
+        '/admin/stages',
+        { stagiaireId: stagiaireId }
+      );
     }
 
     res.status(200).json({

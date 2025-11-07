@@ -1,5 +1,6 @@
 const Rapport = require('../models/rapport_model');
 const { User } = require('../models/user_model');
+const Notification = require('../models/notification_model');
 const path = require('path');
 const fs = require('fs');
 
@@ -180,6 +181,17 @@ exports.validerRapport = async (req, res) => {
     rapport.dateValidation = new Date();
 
     await rapport.save();
+
+    // 🔔 NOTIFICATION - AJOUT
+    await Notification.creerNotification(
+      rapport.user._id,
+      'RAPPORT_VALIDE',
+      'Rapport validé ✅',
+      `Votre rapport "${rapport.titre}" a été validé par votre encadrant`,
+      '/rapports/mes-rapports',
+      { rapportId: rapport._id }
+    );
+
     res.status(200).json({ message: 'Rapport validé avec succès', rapport });
   } catch (error) {
     console.error('Erreur validation rapport:', error);
@@ -221,6 +233,19 @@ exports.ajouterRemarque = async (req, res) => {
     
     // Populer les informations de l'auteur
     await rapport.populate('remarques.auteur', 'nom prenom role');
+
+    // 🔔 NOTIFICATION - AJOUT
+    await Notification.creerNotification(
+      rapport.user._id,
+      'RAPPORT_CORRECTION',
+      'Correction demandée 📝',
+      `Votre rapport "${rapport.titre}" nécessite des corrections`,
+      '/rapports/mes-rapports',
+      { 
+        rapportId: rapport._id, 
+        type: type 
+      }
+    );
 
     res.status(201).json({
       message: 'Remarque ajoutée avec succès',

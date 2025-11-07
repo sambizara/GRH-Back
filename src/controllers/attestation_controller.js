@@ -1,5 +1,6 @@
 const Attestation = require("../models/attestation_model");
 const { User } = require("../models/user_model");
+const Notification = require("../models/notification_model");
 
 // 🧾 1️⃣ Demande manuelle d’un salarié
 exports.demandeSalarie = async (req, res) => {
@@ -106,6 +107,20 @@ exports.generateAttestation = async (req, res) => {
       { new: true }
     ).populate('user', 'nom prenom email role service poste');
     if (!attestation) return res.status(404).json({ message: "Attestation non trouvée" });
+
+    // 🔔 NOTIFICATION - AJOUT
+    await Notification.creerNotification(
+      attestation.user._id,
+      'ATTESTATION_PRETE',
+      'Attestation disponible 📄',
+      'Votre attestation est prête à être téléchargée',
+      '/attestations/mes-attestations',
+      { 
+        attestationId: attestation._id, 
+        type: attestation.typeAttestation 
+      }
+    );
+
     res.status(200).json({ message: "Attestation approuvée", attestation });
   } catch (error) {
     res.status(500).json({ message: "Erreur serveur", error });

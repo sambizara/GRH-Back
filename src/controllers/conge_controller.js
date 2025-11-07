@@ -3,6 +3,7 @@ const SoldeConge = require("../models/soldeConge_model");
 const Service = require("../models/service_model");
 const { User } = require("../models/user_model");
 const Contrat = require("../models/contrat_model");
+const Notification = require("../models/notification_model");
 
 // --- Créer une demande de congé ---
 exports.createConge = async (req, res) => {
@@ -306,6 +307,30 @@ exports.updateCongeStatus = async (req, res) => {
             select: 'nom prenom email role'
         })
         .populate('validateur', 'nom prenom email role');
+
+        //  NOTIFICATIONS - AJOUT
+        if (statut === 'Approuvé' && congeAvant.statut !== 'Approuvé') {
+        await Notification.creerNotification(
+            congeAvant.user._id,
+            'CONGE_APPROUVE',
+            'Congé approuvé ✅',
+            `Votre congé du ${new Date(congeAvant.dateDebut).toLocaleDateString('fr-FR')} au ${new Date(congeAvant.dateFin).toLocaleDateString('fr-FR')} a été approuvé`,
+            '/conges/mes-conges',
+            { 
+            congeId: congeAvant._id,
+            type: congeAvant.typeConge
+            }
+        );
+        } else if (statut === 'Rejeté') {
+        await Notification.creerNotification(
+            congeAvant.user._id,
+            'CONGE_REFUSE',
+            'Congé refusé ❌',
+            `Votre congé a été refusé. Motif: ${req.body.motif || 'Non spécifié'}`,
+            '/conges/mes-conges',
+            { congeId: congeAvant._id }
+        );
+        }
 
         // Gestion du solde
         let soldeConge = await SoldeConge.findOne({ user: conge.user._id });

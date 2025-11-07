@@ -202,6 +202,19 @@ exports.renouvelerContrat = async (req, res) => {
     });
     await contratOriginal.save();
 
+    // 🔔 NOTIFICATION - AJOUT
+    await Notification.creerNotification(
+      contratOriginal.user._id,
+      'CONTRAT_RENOUVELE',
+      'Contrat renouvelé 📝',
+      `Votre contrat a été renouvelé jusqu'au ${new Date(dateFin).toLocaleDateString('fr-FR')}`,
+      '/contrats/mes/contrats',
+      { 
+        contratId: nouveauContrat._id,
+        type: nouveauContrat.typeContrat 
+      }
+    );
+
     res.status(200).json({ success: true, message: "Contrat renouvelé avec succès", ancienContrat: contratOriginal, nouveauContrat });
   } catch (error) {
     console.error("Erreur renouvellement contrat:", error);

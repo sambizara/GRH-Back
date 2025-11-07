@@ -1,6 +1,6 @@
 // controllers/stage_controller.js
 const Stage = require('../models/stage_model');
-const { User, Stagiaire } = require('../models/user_model'); // CORRECTION ICI
+const { User, Stagiaire } = require('../models/user_model');
 const Notification = require('../models/notification_model');
 
 // Créer un nouveau stage (ADMIN_RH uniquement)
@@ -89,14 +89,19 @@ exports.createStage = async (req, res) => {
             .populate('stagiaire', 'nom prenom email role ecole filiere niveau poste dureeStage')
             .populate('encadreur', 'nom prenom email role matricule');
 
-        // Notification si encadreur assigné
+        // 🔔 NOTIFICATION - NOUVELLE VERSION
         if (encadreurId) {
-            const notification = new Notification({
-                user: encadreurId,
-                type: 'Nouveau stagiaire à confirmer',
-                message: `Un nouveau stagiaire (${stagiaire.prenom} ${stagiaire.nom}) vous a été assigné. Veuillez confirmer ou rejeter cette assignation.`
-            });
-            await notification.save();
+            await Notification.creerNotification(
+                encadreurId,
+                'NOUVEAU_STAGIAIRE',
+                'Nouveau stagiaire à confirmer 👥',
+                `Un nouveau stagiaire (${stagiaire.prenom} ${stagiaire.nom}) vous a été assigné. Veuillez confirmer ou rejeter cette assignation.`,
+                '/stagiaires/en-attente',
+                { 
+                    stagiaireId: stagiaireId,
+                    stageId: nouveauStage._id 
+                }
+            );
         }
 
         res.status(201).json({ 
@@ -160,13 +165,18 @@ exports.assignerEncadreur = async (req, res) => {
             .populate('stagiaire', 'nom prenom email role ecole filiere niveau poste dureeStage')
             .populate('encadreur', 'nom prenom email role matricule');
 
-        // Notification au nouvel encadreur
-        const notification = new Notification({
-            user: encadreurId,
-            type: 'Nouveau stagiaire à confirmer',
-            message: `Un nouveau stagiaire (${stagePopule.stagiaire.prenom} ${stagePopule.stagiaire.nom}) vous a été assigné. Veuillez confirmer ou rejeter cette assignation.`
-        });
-        await notification.save();
+        // 🔔 NOTIFICATION - NOUVELLE VERSION
+        await Notification.creerNotification(
+            encadreurId,
+            'NOUVEAU_STAGIAIRE',
+            'Nouveau stagiaire à confirmer 👥',
+            `Un nouveau stagiaire (${stagePopule.stagiaire.prenom} ${stagePopule.stagiaire.nom}) vous a été assigné. Veuillez confirmer ou rejeter cette assignation.`,
+            '/stagiaires/en-attente',
+            { 
+                stagiaireId: stagePopule.stagiaire._id,
+                stageId: stageId 
+            }
+        );
 
         res.status(200).json({ 
             success: true,
@@ -271,14 +281,25 @@ exports.updateStageStatus = async (req, res) => {
             });
         }
 
-        // Notification si stage terminé
+        // 🔔 NOTIFICATION - NOUVELLE VERSION
         if (statut === 'Terminé') {
-            const notification = new Notification({
-                user: stage.stagiaire._id,
-                type: 'Stage terminé',
-                message: `Votre stage "${stage.sujet}" a été marqué comme terminé`
-            });
-            await notification.save();
+            await Notification.creerNotification(
+                stage.stagiaire._id,
+                'STAGE_TERMINE',
+                'Stage terminé 🎓',
+                `Votre stage "${stage.sujet}" est maintenant terminé`,
+                '/stages/mon-stage',
+                { stageId: stage._id }
+            );
+        } else if (statut === 'Confirmé') {
+            await Notification.creerNotification(
+                stage.stagiaire._id,
+                'STAGE_CONFIRME',
+                'Stage confirmé ✅',
+                `Votre stage "${stage.sujet}" a été confirmé`,
+                '/stages/mon-stage',
+                { stageId: stage._id }
+            );
         }
 
         res.status(200).json({ 
@@ -483,17 +504,19 @@ exports.notifyUser = async (req, res) => {
             });
         }
 
-        const notification = new Notification({ 
-            user: userId, 
-            type, 
-            message 
-        });
-        await notification.save();
+        // 🔔 NOTIFICATION - NOUVELLE VERSION
+        await Notification.creerNotification(
+            userId,
+            type,
+            'Notification système',
+            message,
+            null,
+            { type: 'system' }
+        );
 
         res.status(201).json({ 
             success: true,
-            message: 'Notification envoyée avec succès', 
-            notification 
+            message: 'Notification envoyée avec succès'
         });
     } catch (error) {
         console.error("❌ Erreur envoi notification:", error);
