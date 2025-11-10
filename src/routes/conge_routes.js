@@ -23,9 +23,11 @@ router.post('/verifier-disponibilite', auth(['SALARIE', 'ADMIN_RH', 'RESPONSABLE
 // Route pour les responsables
 router.get('/a-valider', auth(['SALARIE', 'ADMIN_RH', 'RESPONSABLE']), getCongesAValider);
 
+// Routes ADMIN_RH et RESPONSABLE pour valider les congés
+router.put('/:id/statut', auth(['SALARIE', 'ADMIN_RH', 'RESPONSABLE']), updateCongeStatus);
+
 // Routes ADMIN_RH 
 router.get('/admin/tous', auth(['ADMIN_RH']), getAllConges);
-router.put('/:id/statut', auth(['SALARIE', 'ADMIN_RH']), updateCongeStatus);
 
 // Route diagnostic (ADMIN_RH seulement)
 router.get('/diagnostic-solde/:userId', auth(['ADMIN_RH']), getDiagnosticSolde);

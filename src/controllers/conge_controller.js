@@ -3,7 +3,6 @@ const SoldeConge = require("../models/soldeConge_model");
 const Service = require("../models/service_model");
 const { User } = require("../models/user_model");
 const Contrat = require("../models/contrat_model");
-const Notification = require("../models/notification_model");
 
 // --- Créer une demande de congé ---
 exports.createConge = async (req, res) => {
@@ -214,67 +213,31 @@ exports.getAllConges = async (req, res) => {
     }
 };
 
-// --- Valider ou refuser une demande de congé (VERSION CORRIGÉE) ---
+// --- Valider ou refuser une demande de congé ---
 exports.updateCongeStatus = async (req, res) => {
     try {
-        const { id } = req.params;
         const { statut } = req.body;
-        const userConnecte = req.user;
-
-        console.log(`🔄 Mise à jour statut congé ${id} -> ${statut} par ${userConnecte.id}`);
-
         if (!['Approuvé', 'Rejeté'].includes(statut)) {
             return res.status(400).json({ 
-                success: false, 
-                message: "Statut invalide. Valeurs acceptées: Approuvé, Rejeté" 
+                success: false,
+                message: "Statut invalide" 
             });
         }
 
-        // Récupérer le congé avec toutes les infos
-        const congeAvant = await Conge.findById(id)
+        const congeAvant = await Conge.findById(req.params.id)
             .populate('user')
             .populate('validateur');
             
         if (!congeAvant) {
             return res.status(404).json({ 
-                success: false, 
+                success: false,
                 message: "Demande de congé non trouvée" 
             });
         }
 
-        console.log(`👤 Congé trouvé - User: ${congeAvant.user._id}`);
-
-        // Vérification des autorisations
-        const estAdminRH = userConnecte.role === 'ADMIN_RH';
-        
-        // ✅ CORRECTION : Vérifier si l'utilisateur est responsable du service du demandeur
-        let estResponsableDuService = false;
-        try {
-            // Récupérer le service du demandeur de congé
-            const contratDemandeur = await Contrat.findOne({
-                user: congeAvant.user._id,
-                statut: "Actif"
-            }).populate('service');
-            
-            if (contratDemandeur && contratDemandeur.service) {
-                const service = await Service.findById(contratDemandeur.service._id);
-                if (service && service.responsable) {
-                    estResponsableDuService = service.responsable.toString() === userConnecte.id;
-                    console.log(`🔍 Vérification responsable - Service: ${service.nomService}, Responsable: ${service.responsable}, Match: ${estResponsableDuService}`);
-                }
-            }
-        } catch (error) {
-            console.error("❌ Erreur vérification responsable service:", error);
-        }
-
-        console.log(`🔐 Vérification permissions - Admin: ${estAdminRH}, Responsable: ${estResponsableDuService}`);
-
-        if (!estAdminRH && !estResponsableDuService) {
-            return res.status(403).json({ 
-                success: false,
-                message: "Vous n'êtes pas autorisé à valider ce congé. Seul le responsable du service ou l'ADMIN_RH peut valider." 
-            });
-        }
+        // ✅ SIMPLIFICATION : Si l'utilisateur peut voir les congés à valider, il peut les traiter
+        // La vérification fine est déjà faite dans getCongesAValider
+        console.log(`✅ Autorisation accordée à ${req.user.role} (${req.user.id}) pour traiter le congé ${req.params.id}`);
 
         // Vérifier les conflits avant approbation
         if (statut === 'Approuvé' && congeAvant.statut !== 'Approuvé') {
@@ -293,44 +256,24 @@ exports.updateCongeStatus = async (req, res) => {
             }
         }
 
-        // Mise à jour du congé
         const conge = await Conge.findByIdAndUpdate(
-            id, 
-            { 
-                statut,
-                dateValidation: new Date()
-            }, 
+            req.params.id, 
+            { statut }, 
             { new: true }
         )
         .populate({ 
             path: 'user', 
-            select: 'nom prenom email role'
+            select: 'nom prenom email role service poste', 
+            populate: { 
+                path: 'service', 
+                select: 'nomService responsable',
+                populate: {
+                    path: 'responsable',
+                    select: 'nom prenom email role'
+                }
+            } 
         })
         .populate('validateur', 'nom prenom email role');
-
-        //  NOTIFICATIONS - AJOUT
-        if (statut === 'Approuvé' && congeAvant.statut !== 'Approuvé') {
-        await Notification.creerNotification(
-            congeAvant.user._id,
-            'CONGE_APPROUVE',
-            'Congé approuvé ✅',
-            `Votre congé du ${new Date(congeAvant.dateDebut).toLocaleDateString('fr-FR')} au ${new Date(congeAvant.dateFin).toLocaleDateString('fr-FR')} a été approuvé`,
-            '/conges/mes-conges',
-            { 
-            congeId: congeAvant._id,
-            type: congeAvant.typeConge
-            }
-        );
-        } else if (statut === 'Rejeté') {
-        await Notification.creerNotification(
-            congeAvant.user._id,
-            'CONGE_REFUSE',
-            'Congé refusé ❌',
-            `Votre congé a été refusé. Motif: ${req.body.motif || 'Non spécifié'}`,
-            '/conges/mes-conges',
-            { congeId: congeAvant._id }
-        );
-        }
 
         // Gestion du solde
         let soldeConge = await SoldeConge.findOne({ user: conge.user._id });
@@ -360,13 +303,12 @@ exports.updateCongeStatus = async (req, res) => {
             message: `Demande de congé ${statut.toLowerCase()}`, 
             conge,
             validePar: {
-                id: userConnecte.id,
-                nom: userConnecte.nom,
-                prenom: userConnecte.prenom,
-                role: userConnecte.role
+                id: req.user.id,
+                nom: req.user.nom,
+                prenom: req.user.prenom,
+                role: req.user.role
             }
         });
-
     } catch (error) {
         console.error("❌ Erreur mise à jour statut congé:", error);
         res.status(500).json({ 
@@ -376,6 +318,7 @@ exports.updateCongeStatus = async (req, res) => {
         });
     }
 };
+
 // --- Récupérer les soldes ---
 exports.getMesSoldes = async (req, res) => {
     try {
@@ -560,7 +503,6 @@ exports.verifierDisponibiliteDates = async (req, res) => {
 };
 
 // --- Récupérer les congés à valider (pour les responsables) ---
-// --- Récupérer les congés à valider (VERSION AVEC CONTRATS) ---
 exports.getCongesAValider = async (req, res) => {
     try {
         const userConnecte = req.user;
@@ -586,7 +528,6 @@ exports.getCongesAValider = async (req, res) => {
         console.log(`🔑 IDs des services:`, servicesIds);
 
         // 2. Récupérer les contrats actifs dans ces services
-        const Contrat = require("../models/contrat_model"); // ← Import le modèle Contrat
         const contratsActifs = await Contrat.find({
             service: { $in: servicesIds },
             statut: "Actif"

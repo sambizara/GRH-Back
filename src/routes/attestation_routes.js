@@ -6,6 +6,7 @@ const {
   genererAutomatiqueStage,
   generateAttestation,
   downloadAttestation,
+  downloadAttestationPDF,
   getMesAttestations,
   getHistorique
 } = require("../controllers/attestation_controller");
@@ -26,6 +27,7 @@ router.get("/mes-attestations", auth(["SALARIE", "STAGIAIRE"]), getMesAttestatio
 // 🧑‍💼 Admin RH
 router.put("/generer/:id", auth(["ADMIN_RH"]), generateAttestation);
 router.get("/download/:id", auth(["ADMIN_RH", "SALARIE", "STAGIAIRE"]), downloadAttestation);
+router.get("/download-pdf/:id", auth(["ADMIN_RH", "SALARIE", "STAGIAIRE"]), downloadAttestationPDF);
 router.get("/historique", auth(["ADMIN_RH"]), getHistorique);
 
 module.exports = router;

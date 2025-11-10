@@ -1,10 +1,11 @@
 const Rapport = require('../models/rapport_model');
 const { User } = require('../models/user_model');
 const Notification = require('../models/notification_model');
+const Attestation = require('../models/attestation_model');
 const path = require('path');
 const fs = require('fs');
 
-// Déposer un rapport (STAGIAIRE → SALARIÉ)
+// Déposer un rapport (STAGIAIRE → SALARIÉ) - AVEC NOTIFICATION
 exports.deposerRapport = async (req, res) => {
   try {
     console.log('=== DÉPÔT RAPPORT - DÉBUT ===');
@@ -75,6 +76,25 @@ exports.deposerRapport = async (req, res) => {
 
     console.log('✅ Rapport déposé avec succès - ID:', rapport._id);
     console.log('📤 Destinataire:', rapport.destinataire);
+
+    // 🔔 NOTIFICATION POUR LE SALARIÉ (ENCADREUR)
+    try {
+      await Notification.creerNotification(
+        stagiaire.encadreur, // ID de l'encadreur
+        'RAPPORT_RECU',
+        'Nouveau rapport déposé 📄',
+        `${stagiaire.prenom} ${stagiaire.nom} a déposé un nouveau rapport: "${titre}"`,
+        '/rapports/recus',
+        { 
+          rapportId: rapport._id,
+          stagiaireId: stagiaire._id,
+          stagiaireNom: `${stagiaire.prenom} ${stagiaire.nom}`
+        }
+      );
+      console.log('✅ Notification envoyée à l\'encadreur');
+    } catch (notifError) {
+      console.error('❌ Erreur envoi notification encadreur:', notifError);
+    }
 
     res.status(201).json({
       message: `Rapport envoyé à ${rapport.destinataire.prenom} ${rapport.destinataire.nom} avec succès`,
@@ -164,13 +184,15 @@ exports.marquerCommeLu = async (req, res) => {
   }
 };
 
-// Valider un rapport (SALARIÉ)
+// Valider un rapport (SALARIÉ) - AVEC GÉNÉRATION AUTOMATIQUE D'ATTESTATION
 exports.validerRapport = async (req, res) => {
   try {
     const { rapportId } = req.params;
     const { commentaire } = req.body;
 
-    const rapport = await Rapport.findById(rapportId);
+    const rapport = await Rapport.findById(rapportId)
+      .populate('user', 'nom prenom email role service dateDebutStage dateFinStage');
+
     if (!rapport) return res.status(404).json({ message: 'Rapport non trouvé' });
 
     if (rapport.destinataire.toString() !== req.user.id)
@@ -182,7 +204,7 @@ exports.validerRapport = async (req, res) => {
 
     await rapport.save();
 
-    // 🔔 NOTIFICATION - AJOUT
+    // 🔔 NOTIFICATION - Rapport validé
     await Notification.creerNotification(
       rapport.user._id,
       'RAPPORT_VALIDE',
@@ -192,18 +214,85 @@ exports.validerRapport = async (req, res) => {
       { rapportId: rapport._id }
     );
 
-    res.status(200).json({ message: 'Rapport validé avec succès', rapport });
+    // 🎓 GÉNÉRATION AUTOMATIQUE DE L'ATTESTATION DE STAGE
+    let attestationGeneree = false;
+    try {
+      const stagiaire = rapport.user;
+      
+      // Vérifier si une attestation n'existe pas déjà pour ce stagiaire
+      const attestationExistante = await Attestation.findOne({
+        user: stagiaire._id,
+        typeAttestation: 'Stage',
+        statut: { $in: ['Approuvé', 'Automatique'] }
+      });
+
+      if (!attestationExistante) {
+        // Générer l'attestation automatiquement
+        const contenuAttestation = `
+ATTESTATION DE STAGE
+
+Nous soussignés, [Nom de l'entreprise], certifions que ${stagiaire.nom} ${stagiaire.prenom} 
+a effectué un stage au sein du service ${stagiaire.service?.nomService || '—'} 
+du ${stagiaire.dateDebutStage?.toLocaleDateString('fr-FR') || '—'} 
+au ${stagiaire.dateFinStage?.toLocaleDateString('fr-FR') || '—'}.
+
+Le stage s'est déroulé avec assiduité et professionnalisme, et le rapport de stage a été validé.
+
+Fait à Toamasina, le ${new Date().toLocaleDateString('fr-FR')}.
+        `;
+
+        const attestationAutomatique = new Attestation({
+          user: stagiaire._id,
+          typeAttestation: 'Stage',
+          contenu: contenuAttestation,
+          statut: 'Automatique',
+          generePar: req.user.id // L'encadrant qui a validé le rapport
+        });
+
+        await attestationAutomatique.save();
+        attestationGeneree = true;
+
+        // 🔔 NOTIFICATION - Attestation générée automatiquement
+        await Notification.creerNotification(
+          stagiaire._id,
+          'ATTESTATION_PRETE',
+          'Attestation de stage disponible 🎓',
+          'Votre attestation de stage a été générée automatiquement suite à la validation de votre rapport',
+          '/attestations/mes-attestations',
+          { 
+            attestationId: attestationAutomatique._id,
+            type: 'Stage',
+            automatique: true
+          }
+        );
+
+        console.log(`✅ Attestation automatique générée pour ${stagiaire.nom} ${stagiaire.prenom}`);
+      } else {
+        console.log(`ℹ️ Attestation déjà existante pour ${stagiaire.nom} ${stagiaire.prenom}`);
+      }
+    } catch (attestationError) {
+      console.error('❌ Erreur génération attestation automatique:', attestationError);
+      // Ne pas bloquer la validation du rapport si l'attestation échoue
+    }
+
+    res.status(200).json({ 
+      message: 'Rapport validé avec succès' + (attestationGeneree ? ' - Attestation générée automatiquement' : ''), 
+      rapport,
+      attestationGeneree
+    });
   } catch (error) {
     console.error('Erreur validation rapport:', error);
     res.status(500).json({ message: 'Erreur lors de la validation du rapport', error: error.message });
   }
 };
 
-// NOUVEAU : Ajouter une remarque à un rapport (SALARIÉ)
+// AJOUTER UNE REMARQUE À UN RAPPORT (SALARIÉ) - CORRIGÉ
 exports.ajouterRemarque = async (req, res) => {
   try {
     const { rapportId } = req.params;
     const { message, type = 'remarque' } = req.body;
+
+    console.log(`📝 Ajout remarque - Rapport: ${rapportId}, Type: ${type}`);
 
     const rapport = await Rapport.findById(rapportId);
     if (!rapport) {
@@ -222,6 +311,11 @@ exports.ajouterRemarque = async (req, res) => {
       date: new Date()
     };
 
+    // Initialiser le tableau remarques s'il n'existe pas
+    if (!rapport.remarques) {
+      rapport.remarques = [];
+    }
+
     rapport.remarques.push(nouvelleRemarque);
     
     // Si c'est une remarque de correction, on change le statut
@@ -232,11 +326,11 @@ exports.ajouterRemarque = async (req, res) => {
     await rapport.save();
     
     // Populer les informations de l'auteur
-    await rapport.populate('remarques.auteur', 'nom prenom role');
+    await Rapport.populate(rapport, { path: 'remarques.auteur', select: 'nom prenom role' });
 
-    // 🔔 NOTIFICATION - AJOUT
+    // 🔔 NOTIFICATION
     await Notification.creerNotification(
-      rapport.user._id,
+      rapport.user,
       'RAPPORT_CORRECTION',
       'Correction demandée 📝',
       `Votre rapport "${rapport.titre}" nécessite des corrections`,
@@ -254,7 +348,7 @@ exports.ajouterRemarque = async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Erreur ajout remarque:', error);
+    console.error('❌ Erreur ajout remarque:', error);
     res.status(500).json({ 
       message: "Erreur lors de l'ajout de la remarque", 
       error: error.message 
@@ -262,44 +356,75 @@ exports.ajouterRemarque = async (req, res) => {
   }
 };
 
-// NOUVEAU : Obtenir les remarques d'un rapport
+// OBTENIR LES REMARQUES D'UN RAPPORT - CORRIGÉ
 exports.getRemarques = async (req, res) => {
   try {
     const { rapportId } = req.params;
 
-    const rapport = await Rapport.findById(rapportId)
+    console.log(`🔍 Récupération des remarques pour le rapport: ${rapportId}`);
+
+    // Vérifier d'abord si le rapport existe
+    const rapport = await Rapport.findById(rapportId);
+    if (!rapport) {
+      console.log('❌ Rapport non trouvé');
+      return res.status(404).json({ 
+        success: false,
+        message: 'Rapport non trouvé' 
+      });
+    }
+
+    console.log('✅ Rapport trouvé:', rapport.titre);
+
+    // Vérifier les permissions - version simplifiée
+    const userId = req.user.id;
+    const isExpediteur = rapport.user.toString() === userId;
+    const isDestinataire = rapport.destinataire && rapport.destinataire.toString() === userId;
+    const isAdmin = req.user.role === 'ADMIN_RH';
+
+    console.log('🔐 Vérification permissions:', {
+      userId,
+      expediteur: rapport.user.toString(),
+      destinataire: rapport.destinataire?.toString(),
+      isExpediteur,
+      isDestinataire,
+      isAdmin
+    });
+
+    if (!isExpediteur && !isDestinataire && !isAdmin) {
+      console.log('❌ Accès non autorisé');
+      return res.status(403).json({ 
+        success: false,
+        message: 'Accès non autorisé' 
+      });
+    }
+
+    // Maintenant peupler les remarques
+    const rapportAvecRemarques = await Rapport.findById(rapportId)
       .populate('remarques.auteur', 'nom prenom role')
       .select('remarques titre');
 
-    if (!rapport) {
-      return res.status(404).json({ message: 'Rapport non trouvé' });
-    }
+    const remarques = rapportAvecRemarques.remarques || [];
 
-    // Vérifier les permissions
-    const userId = req.user.id;
-    const isExpediteur = rapport.user.toString() === userId;
-    const isDestinataire = rapport.destinataire.toString() === userId;
-    const isAdmin = req.user.role === 'ADMIN_RH';
-
-    if (!isExpediteur && !isDestinataire && !isAdmin) {
-      return res.status(403).json({ message: 'Accès non autorisé' });
-    }
+    console.log('✅ Permissions OK, envoi des remarques:', remarques.length);
 
     res.status(200).json({
-      remarques: rapport.remarques,
-      titre: rapport.titre
+      success: true,
+      remarques: remarques,
+      titre: rapportAvecRemarques.titre,
+      total: remarques.length
     });
 
   } catch (error) {
-    console.error('Erreur récupération remarques:', error);
+    console.error('❌ Erreur récupération remarques:', error);
     res.status(500).json({ 
+      success: false,
       message: "Erreur lors de la récupération des remarques", 
       error: error.message 
     });
   }
 };
 
-// NOUVEAU : Marquer un rapport comme "Corrigé" (STAGIAIRE)
+// Marquer un rapport comme "Corrigé" (STAGIAIRE)
 exports.marquerCorrige = async (req, res) => {
   try {
     const { rapportId } = req.params;
